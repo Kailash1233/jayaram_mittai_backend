@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { AdminRealtimeGateway } from './admin-realtime.gateway.js';
+import { requireEnv } from '../../config/required-env.js';
 
 /**
  * Global so AdminOrdersService and PaymentsService can push events without
@@ -10,7 +11,7 @@ import { AdminRealtimeGateway } from './admin-realtime.gateway.js';
 @Module({
   imports: [
     JwtModule.register({
-      secret: process.env.JWT_ACCESS_SECRET ?? 'fallback-secret',
+      secret: requireEnv('JWT_ACCESS_SECRET'),
     }),
   ],
   providers: [AdminRealtimeGateway],
