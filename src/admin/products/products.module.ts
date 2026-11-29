@@ -3,6 +3,7 @@ import { PassportModule } from '@nestjs/passport';
 import { JwtModule } from '@nestjs/jwt';
 import { AdminProductsController } from './products.controller.js';
 import { AdminProductsService } from './products.service.js';
+import { StockAutomationScheduler } from './stock-automation.scheduler.js';
 import { JwtStrategy } from '../../common/strategies/jwt.strategy.js';
 
 @Module({
@@ -14,7 +15,7 @@ import { JwtStrategy } from '../../common/strategies/jwt.strategy.js';
     }),
   ],
   controllers: [AdminProductsController],
-  providers: [AdminProductsService, JwtStrategy],
+  providers: [AdminProductsService, StockAutomationScheduler, JwtStrategy],
   exports: [AdminProductsService],
 })
 export class AdminProductsModule {}

@@ -74,4 +74,13 @@ export class AdminRealtimeGateway implements OnGatewayConnection, OnGatewayDisco
   notifyOrderAcknowledged(orderId: string) {
     this.server?.emit('order:acknowledged', { orderId });
   }
+
+  /**
+   * A product's temporary hold expired without being restocked in time and
+   * just auto-escalated to needs_review (see StockAutomationScheduler) —
+   * surface it on every connected admin screen.
+   */
+  notifyStockNeedsReview(item: { productId: string; categorySlug: string }) {
+    this.server?.emit('stock:needs_review', item);
+  }
 }

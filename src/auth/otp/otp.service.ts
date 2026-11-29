@@ -4,13 +4,22 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { AuthError, Session } from '@supabase/supabase-js';
+import type { AuthError, Session, SupabaseClient } from '@supabase/supabase-js';
 import {
+  SUPABASE_ADMIN_CLIENT,
   SUPABASE_CLIENT_FACTORY,
+  requireAdmin,
   type SupabaseClientFactory,
 } from '../../supabase/supabase.module.js';
+
+/** Optional consent captured on the OTP-verify screen. See verifyOtp(). */
+export interface OtpConsent {
+  marketingConsent?: boolean;
+  consentVersion?: string;
+}
 
 /** What the customer keeps after logging in. */
 export interface CustomerSession {
@@ -32,9 +41,13 @@ export interface CustomerSession {
  */
 @Injectable()
 export class OtpService {
+  private readonly logger = new Logger(OtpService.name);
+
   constructor(
     @Inject(SUPABASE_CLIENT_FACTORY)
     private readonly clients: SupabaseClientFactory,
+    @Inject(SUPABASE_ADMIN_CLIENT)
+    private readonly admin: SupabaseClient | null,
   ) {}
 
   async requestOtp(phone: string) {
@@ -48,7 +61,11 @@ export class OtpService {
     return { message: 'OTP sent.' };
   }
 
-  async verifyOtp(phone: string, token: string): Promise<CustomerSession> {
+  async verifyOtp(
+    phone: string,
+    token: string,
+    consent?: OtpConsent,
+  ): Promise<CustomerSession> {
     const { data, error } = await this.clients
       .createAnonymous()
       .auth.verifyOtp({ phone, token, type: 'sms' });
@@ -56,7 +73,40 @@ export class OtpService {
     if (error || !data.session) {
       throw new UnauthorizedException('Invalid or expired OTP.');
     }
-    return this.toCustomerSession(data.session);
+    const { session } = data;
+
+    // Best-effort: the login itself has already succeeded at this point
+    // (Supabase issued a real session), so a hiccup recording consent
+    // should never turn into a failed login — it's logged and retried
+    // naturally on the customer's next verify instead.
+    if (consent?.marketingConsent !== undefined || consent?.consentVersion !== undefined) {
+      await this.recordConsent(session.user.id, consent).catch((err) => {
+        this.logger.warn(
+          `Could not record consent for user ${session.user.id}: ${err instanceof Error ? err.message : err}`,
+        );
+      });
+    }
+
+    return this.toCustomerSession(session);
+  }
+
+  /**
+   * Stores consent in auth.users.user_metadata — not a separate profiles
+   * table (none exists in this schema), but the same durable, service-role-
+   * only location, so it never round-trips through a client-writable row.
+   */
+  private async recordConsent(userId: string, consent: OtpConsent) {
+    const admin = requireAdmin(this.admin);
+    const { error } = await admin.auth.admin.updateUserById(userId, {
+      user_metadata: {
+        marketing_consent: consent.marketingConsent ?? false,
+        consent_given_at: new Date().toISOString(),
+        consent_version: consent.consentVersion ?? null,
+      },
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
   }
 
   async refresh(refreshToken: string): Promise<CustomerSession> {
@@ -72,11 +122,16 @@ export class OtpService {
     return this.toCustomerSession(data.session);
   }
 
-  /** Ends only this customer's current session. */
+  /**
+   * Ends only this customer's current session. `auth.admin.*` requires the
+   * service-role client — the anonymous (publishable-key) client used
+   * elsewhere in this service has no admin rights and would reject this call.
+   */
   async logout(accessToken: string) {
-    const { error } = await this.clients
-      .createAnonymous()
-      .auth.admin.signOut(accessToken, 'local');
+    const { error } = await requireAdmin(this.admin).auth.admin.signOut(
+      accessToken,
+      'local',
+    );
 
     if (error) {
       throw this.toHttpError(error, 'Could not log out');

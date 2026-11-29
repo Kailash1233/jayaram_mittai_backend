@@ -33,7 +33,10 @@ export class OtpController {
   @Post('otp/verify')
   @HttpCode(HttpStatus.OK)
   verifyOtp(@Body() dto: VerifyOtpDto) {
-    return this.otpService.verifyOtp(dto.phone, dto.token);
+    return this.otpService.verifyOtp(dto.phone, dto.token, {
+      marketingConsent: dto.marketingConsent,
+      consentVersion: dto.consentVersion,
+    });
   }
 
   @Post('otp/refresh')

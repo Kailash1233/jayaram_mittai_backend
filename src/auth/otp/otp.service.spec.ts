@@ -2,9 +2,13 @@ import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
   HttpStatus,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { SUPABASE_CLIENT_FACTORY } from '../../supabase/supabase.module.js';
+import {
+  SUPABASE_ADMIN_CLIENT,
+  SUPABASE_CLIENT_FACTORY,
+} from '../../supabase/supabase.module.js';
 import { OtpService } from './otp.service.js';
 
 describe('OtpService', () => {
@@ -13,12 +17,16 @@ describe('OtpService', () => {
     signInWithOtp: vi.fn(),
     verifyOtp: vi.fn(),
     refreshSession: vi.fn(),
-    admin: { signOut: vi.fn() },
   };
   const clients = {
     createAnonymous: vi.fn(() => ({ auth })),
     createForUser: vi.fn(),
   };
+  const adminAuth = {
+    signOut: vi.fn(),
+    updateUserById: vi.fn(),
+  };
+  const adminClient = { auth: { admin: adminAuth } };
 
   const session = {
     access_token: 'access-1',
@@ -29,17 +37,21 @@ describe('OtpService', () => {
     user: { id: 'customer-1', phone: '919840012345', email: '' },
   };
 
-  beforeEach(async () => {
-    vi.clearAllMocks();
-
+  const build = async (admin: unknown = adminClient) => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OtpService,
         { provide: SUPABASE_CLIENT_FACTORY, useValue: clients },
+        { provide: SUPABASE_ADMIN_CLIENT, useValue: admin },
       ],
     }).compile();
+    return module.get<OtpService>(OtpService);
+  };
 
-    service = module.get<OtpService>(OtpService);
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    adminAuth.updateUserById.mockResolvedValue({ data: {}, error: null });
+    service = await build();
   });
 
   it('uses a fresh client for every call, never a shared one', async () => {
@@ -121,6 +133,68 @@ describe('OtpService', () => {
         service.verifyOtp('+919840012345', '000000'),
       ).rejects.toThrow(new UnauthorizedException('Invalid or expired OTP.'));
     });
+
+    it('does not touch the admin client when no consent is sent', async () => {
+      auth.verifyOtp.mockResolvedValue({ data: { session }, error: null });
+
+      await service.verifyOtp('+919840012345', '123456');
+
+      expect(adminAuth.updateUserById).not.toHaveBeenCalled();
+    });
+
+    it('records marketing consent and the notice version against the user', async () => {
+      auth.verifyOtp.mockResolvedValue({ data: { session }, error: null });
+
+      await service.verifyOtp('+919840012345', '123456', {
+        marketingConsent: true,
+        consentVersion: 'jm-consent-v1',
+      });
+
+      expect(adminAuth.updateUserById).toHaveBeenCalledWith('customer-1', {
+        user_metadata: expect.objectContaining({
+          marketing_consent: true,
+          consent_version: 'jm-consent-v1',
+          consent_given_at: expect.any(String),
+        }),
+      });
+    });
+
+    it('records an explicit opt-out the same way as an opt-in', async () => {
+      auth.verifyOtp.mockResolvedValue({ data: { session }, error: null });
+
+      await service.verifyOtp('+919840012345', '123456', {
+        marketingConsent: false,
+        consentVersion: 'jm-consent-v1',
+      });
+
+      expect(adminAuth.updateUserById).toHaveBeenCalledWith(
+        'customer-1',
+        expect.objectContaining({
+          user_metadata: expect.objectContaining({ marketing_consent: false }),
+        }),
+      );
+    });
+
+    it('still returns the session when recording consent fails', async () => {
+      auth.verifyOtp.mockResolvedValue({ data: { session }, error: null });
+      adminAuth.updateUserById.mockResolvedValue({
+        data: null,
+        error: { message: 'db down' },
+      });
+
+      await expect(
+        service.verifyOtp('+919840012345', '123456', { marketingConsent: true }),
+      ).resolves.toMatchObject({ access_token: 'access-1' });
+    });
+
+    it('still returns the session when the secret key is not configured', async () => {
+      auth.verifyOtp.mockResolvedValue({ data: { session }, error: null });
+      const withoutAdmin = await build(null);
+
+      await expect(
+        withoutAdmin.verifyOtp('+919840012345', '123456', { marketingConsent: true }),
+      ).resolves.toMatchObject({ access_token: 'access-1' });
+    });
   });
 
   describe('refresh', () => {
@@ -148,13 +222,21 @@ describe('OtpService', () => {
   });
 
   describe('logout', () => {
-    it("ends only this customer's current session", async () => {
-      auth.admin.signOut.mockResolvedValue({ data: null, error: null });
+    it("ends only this customer's current session, using the admin client", async () => {
+      adminAuth.signOut.mockResolvedValue({ data: null, error: null });
 
       await expect(service.logout('access-1')).resolves.toEqual({
         message: 'Logged out.',
       });
-      expect(auth.admin.signOut).toHaveBeenCalledWith('access-1', 'local');
+      expect(adminAuth.signOut).toHaveBeenCalledWith('access-1', 'local');
+    });
+
+    it('returns 503 when the secret key is not configured', async () => {
+      const withoutAdmin = await build(null);
+
+      await expect(withoutAdmin.logout('access-1')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
     });
   });
 });

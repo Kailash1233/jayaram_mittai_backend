@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { createObserveModule } from '@nestjs/observe';
 
 import { AppController } from './app.controller.js';
@@ -32,6 +33,10 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       isGlobal: true,
       envFilePath: '.env',
     }),
+
+    // Drives the out-of-stock state machine's automatic transitions on a
+    // schedule (see admin/products/stock-automation.scheduler.ts)
+    ScheduleModule.forRoot(),
 
     // Observe
     ObserveModule.forRoot({
