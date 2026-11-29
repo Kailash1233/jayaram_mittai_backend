@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { OtpService } from './otp.service.js';
 import { RequestOtpDto } from './dto/request-otp.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
@@ -24,13 +25,18 @@ import { CurrentCustomer } from '../../common/decorators/current-customer.decora
 export class OtpController {
   constructor(private readonly otpService: OtpService) {}
 
+  // A phone number is cheap to retry with, so this is the most abuse-prone
+  // route in the app (SMS-bombing a victim's number, or brute-forcing the
+  // 6-digit code) — keep it far tighter than the global default.
   @Post('otp/request')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   requestOtp(@Body() dto: RequestOtpDto) {
     return this.otpService.requestOtp(dto.phone);
   }
 
   @Post('otp/verify')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   verifyOtp(@Body() dto: VerifyOtpDto) {
     return this.otpService.verifyOtp(dto.phone, dto.token, {

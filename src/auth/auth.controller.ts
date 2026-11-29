@@ -7,6 +7,7 @@ import {
   Request,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService, AuthResponse, TokenPair } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -55,7 +56,10 @@ export class AuthController {
    * POST /admin/auth/login
    * Public — returns access token (15 min) + refresh token (7 days).
    */
+  // bcrypt + password login has no other brute-force protection (no
+  // account lockout), so this route leans on rate limiting instead.
   @Post('login')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   async login(@Body() dto: LoginDto): Promise<AuthResponse> {
     return this.authService.login(dto);
