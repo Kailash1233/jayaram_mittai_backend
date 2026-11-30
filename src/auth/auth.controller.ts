@@ -3,6 +3,7 @@ import {
   Controller,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   Request,
   UseGuards,
@@ -11,6 +12,7 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthService, AuthResponse, TokenPair } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { JwtRefreshGuard } from '../common/guards/jwt-refresh.guard.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
@@ -90,5 +92,23 @@ export class AuthController {
     @Request() req: RequestWithUser,
   ): Promise<{ message: string }> {
     return this.authService.logout(req.user.sub);
+  }
+
+  /**
+   * PATCH /admin/auth/password
+   * Requires: Authorization: Bearer <access_token>
+   * Self-service password change — no email-based "forgot password" flow
+   * exists (admin accounts are hand-seeded), so this is the only way to
+   * change a password without running SQL directly.
+   */
+  @Patch('password')
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async changePassword(
+    @Request() req: RequestWithUser,
+    @Body() dto: ChangePasswordDto,
+  ): Promise<{ message: string }> {
+    return this.authService.changePassword(req.user.sub, dto);
   }
 }

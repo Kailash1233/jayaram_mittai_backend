@@ -139,6 +139,20 @@ export class OtpService {
     return { message: 'Logged out.' };
   }
 
+  /**
+   * Permanently deletes the customer's Supabase Auth identity. Their past
+   * orders are kept (business/tax records), not deleted — `orders.customer_id`
+   * is `ON DELETE SET NULL`, so this just detaches them from the account
+   * rather than erasing order history.
+   */
+  async deleteAccount(userId: string): Promise<{ message: string }> {
+    const { error } = await requireAdmin(this.admin).auth.admin.deleteUser(userId);
+    if (error) {
+      throw this.toHttpError(error, 'Could not delete account');
+    }
+    return { message: 'Account deleted.' };
+  }
+
   private toCustomerSession(session: Session): CustomerSession {
     return {
       access_token: session.access_token,

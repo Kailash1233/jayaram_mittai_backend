@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { OtpService } from './otp.service.js';
 import { RequestOtpDto } from './dto/request-otp.dto.js';
@@ -56,5 +56,17 @@ export class OtpController {
   @HttpCode(HttpStatus.OK)
   logout(@CurrentCustomer() customer: AuthenticatedCustomer) {
     return this.otpService.logout(customer.accessToken);
+  }
+
+  /**
+   * DELETE /api/auth/account
+   * Permanently deletes the signed-in customer's own account. Past orders
+   * are kept for business records; only the auth identity is removed.
+   */
+  @Delete('account')
+  @UseGuards(SupabaseAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  deleteAccount(@CurrentCustomer() customer: AuthenticatedCustomer) {
+    return this.otpService.deleteAccount(customer.id);
   }
 }
