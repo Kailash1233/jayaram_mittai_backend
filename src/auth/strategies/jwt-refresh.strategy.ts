@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { Request } from 'express';
+import { requireEnv } from '../../config/required-env.js';
 
 export interface RefreshJwtPayload {
   sub: string;
@@ -24,8 +25,7 @@ export class JwtRefreshStrategy extends PassportStrategy(
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey:
-        process.env.JWT_REFRESH_SECRET ?? 'fallback-refresh-secret',
+      secretOrKey: requireEnv('JWT_REFRESH_SECRET'),
       passReqToCallback: true,
     });
   }

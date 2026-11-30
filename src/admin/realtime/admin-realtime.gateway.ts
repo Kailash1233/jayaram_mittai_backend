@@ -7,6 +7,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
+import { requireEnv } from '../../config/required-env.js';
 
 function resolveCorsOrigin(): boolean | string[] {
   const originEnv = process.env.CORS_ORIGIN ?? '*';
@@ -32,6 +33,7 @@ export class AdminRealtimeGateway implements OnGatewayConnection, OnGatewayDisco
   private server!: Server;
 
   private readonly logger = new Logger(AdminRealtimeGateway.name);
+  private readonly secret = requireEnv('JWT_ACCESS_SECRET');
 
   constructor(private readonly jwt: JwtService) {}
 
@@ -48,7 +50,7 @@ export class AdminRealtimeGateway implements OnGatewayConnection, OnGatewayDisco
 
     try {
       const payload = this.jwt.verify<{ sub: string; role: string }>(token, {
-        secret: process.env.JWT_ACCESS_SECRET ?? 'fallback-secret',
+        secret: this.secret,
       });
       if (payload.role !== 'admin') {
         client.disconnect(true);
@@ -73,5 +75,14 @@ export class AdminRealtimeGateway implements OnGatewayConnection, OnGatewayDisco
   /** Staff accepted (or cancelled) this order on one screen — silence it on all. */
   notifyOrderAcknowledged(orderId: string) {
     this.server?.emit('order:acknowledged', { orderId });
+  }
+
+  /**
+   * A product's temporary hold expired without being restocked in time and
+   * just auto-escalated to needs_review (see StockAutomationScheduler) —
+   * surface it on every connected admin screen.
+   */
+  notifyStockNeedsReview(item: { productId: string; categorySlug: string }) {
+    this.server?.emit('stock:needs_review', item);
   }
 }

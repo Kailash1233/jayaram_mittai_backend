@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { createObserveModule } from '@nestjs/observe';
 
 import { AppController } from './app.controller.js';
@@ -32,6 +35,15 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       isGlobal: true,
       envFilePath: '.env',
     }),
+
+    // Drives the out-of-stock state machine's automatic transitions on a
+    // schedule (see admin/products/stock-automation.scheduler.ts)
+    ScheduleModule.forRoot(),
+
+    // Global request rate limiting (in-memory; fine for a single instance).
+    // Sensitive endpoints (OTP, admin login) override this with a tighter
+    // limit via @Throttle on the route itself.
+    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 60 }]),
 
     // Observe
     ObserveModule.forRoot({
@@ -75,6 +87,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ProductsService,
     AddressService,
     DeliveryZonesService,
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
 })
 export class AppModule {}

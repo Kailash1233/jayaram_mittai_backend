@@ -17,6 +17,7 @@ describe('AdminRealtimeGateway', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    process.env.JWT_ACCESS_SECRET = 'test-access-secret';
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AdminRealtimeGateway,

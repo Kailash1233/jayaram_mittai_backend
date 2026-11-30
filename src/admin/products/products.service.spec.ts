@@ -279,4 +279,61 @@ describe('AdminProductsService', () => {
       expect(result).toMatchObject({ stockState: 'in_stock', stock: 1 });
     });
   });
+
+  describe('runStockAutomationSweep', () => {
+    it('writes back only the category rows with a due transition, and reports each one', async () => {
+      const past = new Date(Date.now() - 60_000).toISOString();
+      const rows = [
+        {
+          id: 1,
+          category_slug: 'desserts',
+          products: [
+            // Due: escalates to needs_review (still 0 stock past the reopen window)
+            {
+              product_id: 'gulab-jamun',
+              name: 'Gulab Jamun',
+              price: 90,
+              stock_state: 'temporary_hold',
+              out_of_stock_until: past,
+              stock: 0,
+            },
+            // Not due: in_stock with healthy stock
+            { product_id: 'royal-rasamalai', name: 'Royal Rasamalai', price: 120, stock: 5 },
+          ],
+        },
+        {
+          id: 2,
+          category_slug: 'savouries',
+          // Not due: no row in this category needs a transition
+          products: [{ product_id: 'murukku', name: 'Murukku', price: 60, stock: 20 }],
+        },
+      ];
+      const selectQuery = createQueryBuilder({ data: rows });
+      const updateQuery = createQueryBuilder({ data: null });
+      supabase.from.mockReturnValueOnce(selectQuery).mockReturnValueOnce(updateQuery);
+
+      const transitions = await service.runStockAutomationSweep();
+
+      expect(transitions).toEqual([
+        {
+          productId: 'gulab-jamun',
+          categorySlug: 'desserts',
+          from: 'temporary_hold',
+          to: 'needs_review',
+        },
+      ]);
+      // Only the desserts row (id 1) should have been written back
+      expect(supabase.from).toHaveBeenCalledTimes(2);
+      expect(updateQuery.eq).toHaveBeenCalledWith('id', 1);
+    });
+
+    it('writes back nothing and reports no transitions when nothing is due', async () => {
+      supabase.from.mockReturnValue(createQueryBuilder({ data: ROWS() }));
+
+      const transitions = await service.runStockAutomationSweep();
+
+      expect(transitions).toEqual([]);
+      expect(supabase.from).toHaveBeenCalledTimes(1);
+    });
+  });
 });

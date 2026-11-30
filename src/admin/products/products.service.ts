@@ -277,4 +277,47 @@ export class AdminProductsService {
 
     return toAdminProduct(row, updated);
   }
+
+  /**
+   * Scans every category row and persists any automatic stock-state
+   * transition `resolveStock()` finds due (temporary_hold -> in_stock or
+   * needs_review, scheduled_hold -> in_stock). Run on a schedule (see
+   * StockAutomationScheduler) so a transition lands even if nobody happens
+   * to open an admin-authenticated read for that product in the meantime —
+   * on its own, resolveStock() only computes the transition for display
+   * and never writes it back.
+   *
+   * Returns one entry per product whose state actually changed, so the
+   * caller (the scheduler) can log what happened — in particular, items
+   * that just escalated to needs_review are the ones staff need to see.
+   */
+  async runStockAutomationSweep(): Promise<
+    { productId: string; categorySlug: string; from: string; to: string }[]
+  > {
+    const rows = await this.fetchRows();
+    const transitions: { productId: string; categorySlug: string; from: string; to: string }[] = [];
+
+    for (const row of rows) {
+      const products = row.products ?? [];
+      let rowChanged = false;
+      const updatedProducts = products.map((product) => {
+        const resolved = resolveStock(product);
+        if (!resolved.changed) return product;
+        rowChanged = true;
+        transitions.push({
+          productId: product.product_id,
+          categorySlug: row.category_slug,
+          from: product.stock_state ?? 'in_stock',
+          to: resolved.stockState,
+        });
+        return { ...product, ...toStored(resolved) };
+      });
+
+      if (rowChanged) {
+        await this.writeBackProducts(row, updatedProducts);
+      }
+    }
+
+    return transitions;
+  }
 }
