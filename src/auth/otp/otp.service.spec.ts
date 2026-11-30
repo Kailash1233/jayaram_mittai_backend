@@ -25,6 +25,7 @@ describe('OtpService', () => {
   const adminAuth = {
     signOut: vi.fn(),
     updateUserById: vi.fn(),
+    deleteUser: vi.fn(),
   };
   const adminClient = { auth: { admin: adminAuth } };
 
@@ -235,6 +236,36 @@ describe('OtpService', () => {
       const withoutAdmin = await build(null);
 
       await expect(withoutAdmin.logout('access-1')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
+  });
+
+  describe('deleteAccount', () => {
+    it("deletes the customer's auth identity via the admin client", async () => {
+      adminAuth.deleteUser.mockResolvedValue({ data: null, error: null });
+
+      await expect(service.deleteAccount('customer-1')).resolves.toEqual({
+        message: 'Account deleted.',
+      });
+      expect(adminAuth.deleteUser).toHaveBeenCalledWith('customer-1');
+    });
+
+    it('surfaces a Supabase error as an HTTP error', async () => {
+      adminAuth.deleteUser.mockResolvedValue({
+        data: null,
+        error: { message: 'boom', status: 400 },
+      });
+
+      await expect(service.deleteAccount('customer-1')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('returns 503 when the secret key is not configured', async () => {
+      const withoutAdmin = await build(null);
+
+      await expect(withoutAdmin.deleteAccount('customer-1')).rejects.toBeInstanceOf(
         ServiceUnavailableException,
       );
     });

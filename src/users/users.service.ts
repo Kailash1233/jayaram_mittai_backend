@@ -110,6 +110,23 @@ export class UsersService {
   }
 
   /**
+   * Overwrite the user's password hash (self-service change, current
+   * password already verified by the caller).
+   */
+  async updatePassword(userId: string, hashedPassword: string): Promise<void> {
+    const { error } = await this.supabase
+      .from('users')
+      .update({ hashedPassword })
+      .eq('id', userId);
+
+    if (error) {
+      throw new InternalServerErrorException(
+        `Failed to update password: ${error.message}`,
+      );
+    }
+  }
+
+  /**
    * Store or clear the hashed refresh token on the user record.
    * Pass null to log the user out (invalidate their refresh token).
    */

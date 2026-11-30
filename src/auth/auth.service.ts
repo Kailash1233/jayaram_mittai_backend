@@ -9,6 +9,7 @@ import { UsersService } from '../users/users.service.js';
 import { UserRole } from '../users/entities/user.entity.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 
 export interface TokenPair {
   accessToken: string;
@@ -129,6 +130,37 @@ export class AuthService {
   async logout(userId: string): Promise<{ message: string }> {
     await this.usersService.updateRefreshToken(userId, null);
     return { message: 'Logged out successfully.' };
+  }
+
+  // ── Change Password ──────────────────────────────────────────────────────
+
+  /**
+   * Self-service password change — there's no "forgot password" email flow
+   * (admin accounts are hand-seeded, not self-registered), so this is the
+   * only way an admin can change their password without someone running
+   * SQL directly against the database.
+   */
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+  ): Promise<{ message: string }> {
+    const user = await this.usersService.findById(userId);
+
+    const currentValid = await bcrypt.compare(
+      dto.currentPassword,
+      user.hashedPassword,
+    );
+    if (!currentValid) {
+      throw new UnauthorizedException('Current password is incorrect.');
+    }
+
+    const hashedPassword = await bcrypt.hash(dto.newPassword, 12);
+    await this.usersService.updatePassword(userId, hashedPassword);
+
+    // Changing your password should log out every other session.
+    await this.usersService.updateRefreshToken(userId, null);
+
+    return { message: 'Password changed successfully. Please log in again.' };
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────

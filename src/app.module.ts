@@ -19,8 +19,6 @@ import { AdminDeliveryModule } from './admin/delivery/delivery.module.js';
 import { UsersModule } from './users/users.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { OtpModule } from './auth/otp/otp.module.js';
-import { AddressService } from './address/address.service.js';
-import { AddressController } from './address/address.controller.js';
 import { DeliveryZonesController } from './delivery_zones/delivery.zones.controller.js';
 import { DeliveryZonesService } from './delivery_zones/delivery.zones.service.js';
 import { PaymentsModule } from './payments/payments.module.js';
@@ -77,7 +75,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AppController,
     OrdersController,
     ProductsController,
-    AddressController,
     DeliveryZonesController,
   ],
 
@@ -85,7 +82,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AppService,
     OrdersService,
     ProductsService,
-    AddressService,
     DeliveryZonesService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
