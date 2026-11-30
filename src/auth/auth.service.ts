@@ -166,6 +166,23 @@ export class AuthService {
   // ── Helpers ───────────────────────────────────────────────────────────────
 
   /**
+   * JWT_*_EXPIRY is meant to hold either a plain number of seconds ("900")
+   * or a human-friendly duration string jsonwebtoken understands natively
+   * ("15m", "7d", "1h"). The old code ran everything through parseInt(),
+   * which silently truncated a duration string at its first letter —
+   * "7d" became just 7, i.e. a token that expires in 7 *seconds*, not 7
+   * days. Only convert to a number when the value is purely digits;
+   * otherwise pass the string straight through.
+   */
+  private parseExpiry(
+    value: string | undefined,
+    fallbackSeconds: number,
+  ): number | import('ms').StringValue {
+    if (!value) return fallbackSeconds;
+    return (/^\d+$/.test(value) ? Number(value) : value) as number | import('ms').StringValue;
+  }
+
+  /**
    * Sign both tokens, hash the refresh token, persist the hash, return the pair.
    */
   private async generateAndStoreTokens(
@@ -178,11 +195,11 @@ export class AuthService {
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {
         secret: process.env.JWT_ACCESS_SECRET,
-        expiresIn: parseInt(process.env.JWT_ACCESS_EXPIRY ?? '900', 10),
+        expiresIn: this.parseExpiry(process.env.JWT_ACCESS_EXPIRY, 900),
       }),
       this.jwtService.signAsync(payload, {
         secret: process.env.JWT_REFRESH_SECRET,
-        expiresIn: parseInt(process.env.JWT_REFRESH_EXPIRY ?? '604800', 10),
+        expiresIn: this.parseExpiry(process.env.JWT_REFRESH_EXPIRY, 604_800),
       }),
     ]);
 
