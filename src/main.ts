@@ -1,10 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
-import { AppModule, ObserveInstrument } from './app.module.js';
+import { AppModule, isObserveEnabled, ObserveInstrument } from './app.module.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
-    instrument: ObserveInstrument,
+    instrument: isObserveEnabled() ? ObserveInstrument : undefined,
     // Keeps req.rawBody: Razorpay webhook signatures are over the exact bytes
     rawBody: true,
   });

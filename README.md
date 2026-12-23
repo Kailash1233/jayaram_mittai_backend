@@ -159,3 +159,53 @@ npm run start:dev
 ```
 
 Create a table named `orders` in Supabase with columns matching the saved JSON fields (or use a JSONB column for the full payload).
+
+## Telemetry configuration
+
+Observe telemetry is opt-in. Set `OBSERVE_ENABLED=true` and provide
+`OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` to send telemetry. Leave it unset
+or set it to `false` to disable telemetry and its Nest instrumentation. If
+Observe reports HTTP 429, disable it while the account is rate-limited; API
+functionality does not depend on telemetry.
+
+## Special Festival / Combos products
+
+Create a festival product with the admin API. Use an admin access token in the
+`Authorization` header:
+
+```http
+POST /admin/products
+Authorization: Bearer <admin-access-token>
+Content-Type: application/json
+```
+
+```json
+{
+  "categorySlug": "special-combos",
+  "categoryName": "Special Festival",
+  "productId": "diwali-gift-pack",
+  "name": "Diwali Gift Pack",
+  "description": "A festive assortment of sweets and savouries.",
+  "price": 799,
+  "originalPrice": 999,
+  "quantity": 0.5,
+  "unitType": "Kg",
+  "images": ["https://your-public-image-url.example/diwali-pack.jpg"]
+}
+```
+
+`originalPrice` is optional and, when provided, must be higher than `price`.
+`quantity` is the amount in one sellable item; `stock` is the number of items
+available. `unitType` must be `Ltr`, `Kg`, or `Piece`.
+
+Check saved products with `GET /admin/products` (admin token required), or
+check what the storefront receives with `GET /api/catalog/products` (public).
+To look up a single product, use:
+
+```http
+GET /api/catalog/products/search?categorySlug=special-combos&productId=diwali-gift-pack
+```
+
+The public catalog returns the sale price as `price`, the crossed-out value as
+`original_price`, and the structured amount as `quantity` plus `unit_type`,
+along with `description` and `image_url`.

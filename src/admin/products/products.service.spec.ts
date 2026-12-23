@@ -122,17 +122,36 @@ describe('AdminProductsService', () => {
         categorySlug: 'desserts',
         productId: 'jangiri',
         name: 'Jangiri',
+        description: 'Festival-style sweet spirals',
         price: 80,
+        originalPrice: 100,
+        quantity: 0.25,
+        unitType: 'Kg',
+        images: ['https://cdn.example.com/jangiri.jpg'],
       } as any);
 
       expect(result).toMatchObject({
         productId: 'jangiri',
         categorySlug: 'desserts',
+        description: 'Festival-style sweet spirals',
+        originalPrice: 100,
+        quantity: 0.25,
+        unitType: 'Kg',
+        unit: '0.25 Kg',
+        images: ['https://cdn.example.com/jangiri.jpg'],
         stockState: 'in_stock',
       });
       expect(updateQuery.update).toHaveBeenCalledWith({
         products: expect.arrayContaining([
-          expect.objectContaining({ product_id: 'jangiri' }),
+          expect.objectContaining({
+            product_id: 'jangiri',
+            description: 'Festival-style sweet spirals',
+            original_price: 100,
+            quantity: 0.25,
+            unit_type: 'Kg',
+            unit: '0.25 Kg',
+            images: ['https://cdn.example.com/jangiri.jpg'],
+          }),
         ]),
       });
       expect(updateQuery.eq).toHaveBeenCalledWith('id', 1);
@@ -150,6 +169,8 @@ describe('AdminProductsService', () => {
         productId: 'filter-coffee',
         name: 'Filter Coffee',
         price: 40,
+        quantity: 1,
+        unitType: 'Piece',
       } as any);
 
       expect(result).toMatchObject({ productId: 'filter-coffee', categorySlug: 'beverages' });
@@ -170,6 +191,33 @@ describe('AdminProductsService', () => {
         } as any),
       ).rejects.toBeInstanceOf(ConflictException);
     });
+
+    it('rejects a strike-through price that is not greater than the selling price', async () => {
+      await expect(
+        service.create({
+          categorySlug: 'special-combos',
+          productId: 'festival-box',
+          name: 'Festival Box',
+          price: 500,
+          originalPrice: 500,
+        } as any),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(supabase.from).not.toHaveBeenCalled();
+    });
+
+    it('requires whole-number quantities for Piece products', async () => {
+      await expect(
+        service.create({
+          categorySlug: 'special-combos',
+          productId: 'festival-box',
+          name: 'Festival Box',
+          price: 500,
+          quantity: 0.5,
+          unitType: 'Piece',
+        } as any),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(supabase.from).not.toHaveBeenCalled();
+    });
   });
 
   describe('update', () => {
@@ -178,12 +226,23 @@ describe('AdminProductsService', () => {
       const updateQuery = createQueryBuilder({ data: null });
       supabase.from.mockReturnValueOnce(selectQuery).mockReturnValueOnce(updateQuery);
 
-      const result = await service.update('royal-rasamalai', { price: 150 });
+      const result = await service.update('royal-rasamalai', {
+        price: 150,
+        originalPrice: 180,
+      });
 
-      expect(result).toMatchObject({ productId: 'royal-rasamalai', price: 150 });
+      expect(result).toMatchObject({
+        productId: 'royal-rasamalai',
+        price: 150,
+        originalPrice: 180,
+      });
       expect(updateQuery.update).toHaveBeenCalledWith({
         products: [
-          expect.objectContaining({ product_id: 'royal-rasamalai', price: 150 }),
+          expect.objectContaining({
+            product_id: 'royal-rasamalai',
+            price: 150,
+            original_price: 180,
+          }),
           expect.objectContaining({ product_id: 'gulab-jamun' }),
         ],
       });
@@ -195,6 +254,29 @@ describe('AdminProductsService', () => {
       await expect(service.update('nope', { price: 1 })).rejects.toBeInstanceOf(
         NotFoundException,
       );
+    });
+
+    it('rejects a sale price above the stored strike-through price', async () => {
+      const rows = [
+        {
+          id: 1,
+          category_slug: 'special-combos',
+          products: [
+            {
+              product_id: 'festival-box',
+              name: 'Festival Box',
+              price: 450,
+              original_price: 500,
+            },
+          ],
+        },
+      ];
+      supabase.from.mockReturnValue(createQueryBuilder({ data: rows }));
+
+      await expect(
+        service.update('festival-box', { price: 550 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(supabase.from).toHaveBeenCalledTimes(1);
     });
   });
 

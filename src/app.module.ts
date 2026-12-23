@@ -26,6 +26,10 @@ import { AdminRealtimeModule } from './admin/realtime/admin-realtime.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
+export function isObserveEnabled(): boolean {
+  return process.env.OBSERVE_ENABLED === 'true';
+}
+
 @Module({
   imports: [
     // Global Config
@@ -43,12 +47,15 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     // limit via @Throttle on the route itself.
     ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 60 }]),
 
-    // Observe
-    ObserveModule.forRoot({
-      appKey: process.env.OBSERVE_APP_KEY as string,
-      appSecret: process.env.OBSERVE_APP_SECRET as string,
-      serviceId: 'jayaram_mittai-backend',
-    }),
+    ...(isObserveEnabled()
+      ? [
+          ObserveModule.forRoot({
+            appKey: process.env.OBSERVE_APP_KEY as string,
+            appSecret: process.env.OBSERVE_APP_SECRET as string,
+            serviceId: 'jayaram_mittai-backend',
+          }),
+        ]
+      : []),
 
     // Supabase
     SupabaseModule,

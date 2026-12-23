@@ -13,6 +13,9 @@ const CHAIN_METHODS = [
   'eq',
   'neq',
   'like',
+  'gte',
+  'lte',
+  'lt',
   'order',
   'limit',
 ] as const;

@@ -7,8 +7,11 @@ import {
   Param,
   Patch,
   Post,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { AdminProductsService, type AdminProduct } from './products.service.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
@@ -32,6 +35,19 @@ import { Roles } from '../../common/decorators/roles.decorator.js';
 @Roles('admin')
 export class AdminProductsController {
   constructor(private readonly productsService: AdminProductsService) {}
+
+  @Post('upload-image')
+  @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  async uploadImage(
+    @UploadedFile() file: { mimetype: string; buffer: Buffer },
+  ): Promise<{ url: string }> {
+    return this.productsService.uploadImage(file);
+  }
 
   /**
    * POST /admin/products
@@ -72,7 +88,7 @@ export class AdminProductsController {
    * PATCH /admin/products/:productId
    *
    * Partially updates a product's catalogue fields (name, price,
-   * description, unit, images, raw stock quantity). To move it through
+   * description, quantity, unit type, images, raw stock quantity). To move it through
    * the out-of-stock state machine, use PATCH :productId/stock instead.
    */
   @Patch(':productId')

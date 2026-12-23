@@ -6,6 +6,10 @@ import {
   isPurchasable,
   resolveStock,
 } from "../stock-state.js";
+import {
+  formatProductMeasure,
+  resolveProductMeasure,
+} from "../product-measure.js";
 
 /**
  * Attaches the resolved (display-ready) stock state to a catalog item.
@@ -14,8 +18,14 @@ import {
  */
 function withResolvedStock(product: any) {
   const resolved = resolveStock(product);
+  const measure = resolveProductMeasure(product);
   return {
     ...product,
+    image_url: product.images?.[0] ?? product.image_url ?? null,
+    original_price: product.original_price ?? null,
+    quantity: measure.quantity,
+    unit_type: measure.unitType,
+    unit: formatProductMeasure(measure.quantity, measure.unitType) ?? product.unit ?? null,
     stock_state: resolved.stockState,
     out_of_stock_until: resolved.outOfStockUntil,
     available: isPurchasable(resolved.stockState),

@@ -74,6 +74,40 @@ describe('ProductsService (catalog)', () => {
         stock_message: 'Back soon',
       });
     });
+
+    it('exposes an admin-managed image array as the catalog image_url', async () => {
+      const rows = [
+        {
+          category_slug: 'special-combos',
+          products: [
+            {
+              product_id: 'festival-box',
+              name: 'Festival Box',
+              description: 'A festive assortment',
+              price: 450,
+              original_price: 500,
+              quantity: 1,
+              unit_type: 'Piece',
+              unit: '1 Piece',
+              images: ['https://cdn.example.com/festival-box.jpg'],
+            },
+          ],
+        },
+      ];
+      supabase.from.mockReturnValue(createQueryBuilder({ data: rows }));
+
+      const result = await service.getProducts();
+
+      expect(result[0].products[0]).toMatchObject({
+        description: 'A festive assortment',
+        image_url: 'https://cdn.example.com/festival-box.jpg',
+        price: 450,
+        original_price: 500,
+        quantity: 1,
+        unit_type: 'Piece',
+        unit: '1 Piece',
+      });
+    });
   });
 
   describe('findProductById', () => {
@@ -100,6 +134,11 @@ describe('ProductsService (catalog)', () => {
       ).resolves.toEqual({
         product_id: 'badam-basundi',
         name: 'Rich Badam Basundi',
+        image_url: null,
+        original_price: null,
+        quantity: null,
+        unit_type: null,
+        unit: null,
         stock_state: 'in_stock',
         out_of_stock_until: null,
         available: true,

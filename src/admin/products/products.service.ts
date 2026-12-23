@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
 import {
   SUPABASE_ADMIN_CLIENT,
   requireAdmin,
@@ -16,6 +17,11 @@ import {
   toStored,
   type StoredStock,
 } from '../../catalog/stock-state.js';
+import {
+  formatProductMeasure,
+  resolveProductMeasure,
+  type ProductUnitType,
+} from '../../catalog/product-measure.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
 import { UpdateStockDto } from './dto/update-stock.dto.js';
@@ -26,9 +32,13 @@ interface StoredProduct extends StoredStock {
   name: string;
   description?: string | null;
   price: number;
+  original_price?: number | null;
+  quantity?: number | null;
+  unit_type?: ProductUnitType | null;
   unit?: string | null;
   stock?: number | null;
   images?: string[];
+  image_url?: string | null;
 }
 
 /** A row of the `products` table: one category, with its items nested. */
@@ -47,6 +57,9 @@ export interface AdminProduct {
   name: string;
   description: string | null;
   price: number;
+  originalPrice: number | null;
+  quantity: number | null;
+  unitType: ProductUnitType | null;
   unit: string | null;
   stock: number | null;
   images: string[];
@@ -58,6 +71,7 @@ export interface AdminProduct {
 
 function toAdminProduct(row: CategoryRow, product: StoredProduct): AdminProduct {
   const resolved = resolveStock(product);
+  const measure = resolveProductMeasure(product);
   return {
     productId: product.product_id,
     categorySlug: row.category_slug,
@@ -65,9 +79,12 @@ function toAdminProduct(row: CategoryRow, product: StoredProduct): AdminProduct 
     name: product.name,
     description: product.description ?? null,
     price: product.price,
-    unit: product.unit ?? null,
+    originalPrice: product.original_price ?? null,
+    quantity: measure.quantity,
+    unitType: measure.unitType,
+    unit: formatProductMeasure(measure.quantity, measure.unitType) ?? product.unit ?? null,
     stock: resolved.stock,
-    images: product.images ?? [],
+    images: product.images ?? (product.image_url ? [product.image_url] : []),
     stockState: resolved.stockState,
     outOfStockUntil: resolved.outOfStockUntil,
     customMessage: resolved.customMessage,
@@ -131,6 +148,63 @@ export class AdminProductsService {
     }
   }
 
+  async uploadImage(file: {
+    mimetype: string;
+    buffer: Buffer;
+  }): Promise<{ url: string }> {
+    if (!file) {
+      throw new BadRequestException('Choose an image file to upload.');
+    }
+
+    const allowedTypes = new Set([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+    ]);
+    if (!allowedTypes.has(file.mimetype)) {
+      throw new BadRequestException(
+        'Only JPEG, PNG, WEBP, and GIF images are supported.',
+      );
+    }
+
+    const extensionByType: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'image/gif': 'gif',
+    };
+    const extension = extensionByType[file.mimetype];
+    const path = `products/${randomUUID()}.${extension}`;
+
+    const supabase = this.supabase;
+    const { error } = await supabase.storage
+      .from('product-images')
+      .upload(path, file.buffer, {
+        contentType: file.mimetype,
+        cacheControl: '3600',
+        upsert: false,
+      });
+
+    if (error) {
+      throw new InternalServerErrorException(
+        `Failed to upload product image: ${error.message}`,
+      );
+    }
+
+    const { data } = supabase.storage
+      .from('product-images')
+      .getPublicUrl(path);
+
+    if (!data?.publicUrl) {
+      throw new InternalServerErrorException(
+        'Image uploaded but its public URL could not be generated.',
+      );
+    }
+
+    return { url: data.publicUrl };
+  }
+
   /** All products across every category, flattened, newest-slug-first is not guaranteed. */
   async findAll(): Promise<AdminProduct[]> {
     const rows = await this.fetchRows();
@@ -145,6 +219,15 @@ export class AdminProductsService {
   }
 
   async create(dto: CreateProductDto): Promise<AdminProduct> {
+    if (dto.originalPrice != null && dto.originalPrice <= dto.price) {
+      throw new BadRequestException(
+        'Strike-through price must be greater than the selling price.',
+      );
+    }
+    if (dto.unitType === 'Piece' && !Number.isInteger(dto.quantity)) {
+      throw new BadRequestException('Piece quantity must be a whole number.');
+    }
+
     const rows = await this.fetchRows();
 
     const existingElsewhere = rows.some((row) =>
@@ -161,7 +244,10 @@ export class AdminProductsService {
       name: dto.name,
       description: dto.description ?? null,
       price: dto.price,
-      unit: dto.unit ?? null,
+      original_price: dto.originalPrice ?? null,
+      quantity: dto.quantity,
+      unit_type: dto.unitType,
+      unit: formatProductMeasure(dto.quantity, dto.unitType),
       stock: dto.stock ?? null,
       images: dto.images ?? [],
       stock_state: dto.stockState ?? 'in_stock',
@@ -199,13 +285,46 @@ export class AdminProductsService {
 
   async update(productId: string, dto: UpdateProductDto): Promise<AdminProduct> {
     const { row, product, index } = await this.locate(productId);
+    const currentMeasure = resolveProductMeasure(product);
+    const nextQuantity =
+      dto.quantity === undefined ? currentMeasure.quantity : dto.quantity;
+    const nextUnitType =
+      dto.unitType === undefined ? currentMeasure.unitType : dto.unitType;
+
+    if ((nextQuantity == null) !== (nextUnitType == null)) {
+      throw new BadRequestException(
+        'Quantity and unitType must both be provided or both be cleared.',
+      );
+    }
+    if (nextUnitType === 'Piece' && nextQuantity != null && !Number.isInteger(nextQuantity)) {
+      throw new BadRequestException('Piece quantity must be a whole number.');
+    }
+
+    const nextPrice = dto.price ?? product.price;
+    const nextOriginalPrice =
+      dto.originalPrice === undefined
+        ? (product.original_price ?? null)
+        : dto.originalPrice;
+
+    if (nextOriginalPrice != null && nextOriginalPrice <= nextPrice) {
+      throw new BadRequestException(
+        'Strike-through price must be greater than the selling price.',
+      );
+    }
 
     const updated: StoredProduct = {
       ...product,
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.description !== undefined && { description: dto.description }),
       ...(dto.price !== undefined && { price: dto.price }),
-      ...(dto.unit !== undefined && { unit: dto.unit }),
+      ...(dto.originalPrice !== undefined && { original_price: dto.originalPrice }),
+      ...(dto.quantity !== undefined || dto.unitType !== undefined
+        ? {
+            quantity: nextQuantity,
+            unit_type: nextUnitType,
+            unit: formatProductMeasure(nextQuantity, nextUnitType),
+          }
+        : {}),
       ...(dto.stock !== undefined && { stock: dto.stock }),
       ...(dto.images !== undefined && { images: dto.images }),
     };
