@@ -280,6 +280,29 @@ describe('AdminProductsService', () => {
     });
   });
 
+  describe('remove', () => {
+    it('removes only the matching product and writes back the rest of its category row', async () => {
+      const selectQuery = createQueryBuilder({ data: ROWS() });
+      const updateQuery = createQueryBuilder({ data: null });
+      supabase.from.mockReturnValueOnce(selectQuery).mockReturnValueOnce(updateQuery);
+
+      const result = await service.remove('royal-rasamalai');
+
+      expect(result).toEqual({ productId: 'royal-rasamalai' });
+      expect(updateQuery.update).toHaveBeenCalledWith({
+        products: [expect.objectContaining({ product_id: 'gulab-jamun' })],
+      });
+    });
+
+    it('throws NotFoundException for an unknown id', async () => {
+      supabase.from.mockReturnValue(createQueryBuilder({ data: ROWS() }));
+
+      await expect(service.remove('nope')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('updateStock', () => {
     it('mark_temporary defaults outOfStockUntil to +24h', async () => {
       const selectQuery = createQueryBuilder({ data: ROWS() });

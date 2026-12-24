@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -114,5 +115,17 @@ export class AdminProductsController {
     @Body() updateStockDto: UpdateStockDto,
   ): Promise<AdminProduct> {
     return this.productsService.updateStock(productId, updateStockDto);
+  }
+
+  /**
+   * DELETE /admin/products/:productId
+   *
+   * Permanently removes the product. Irreversible — unlike the stock
+   * state machine, there's no "undo" short of re-creating it.
+   */
+  @Delete(':productId')
+  @HttpCode(HttpStatus.OK)
+  async remove(@Param('productId') productId: string): Promise<{ productId: string }> {
+    return this.productsService.remove(productId);
   }
 }
