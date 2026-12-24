@@ -398,6 +398,22 @@ export class AdminProductsService {
   }
 
   /**
+   * Permanently removes a product from its category row. Unlike the
+   * out-of-stock state machine (temporary/scheduled/permanent holds),
+   * this is irreversible — there's no "undo", only re-creating the
+   * product from scratch. The category row itself is kept even if this
+   * empties it (an empty `products` array is harmless, and the category
+   * may be reused later).
+   */
+  async remove(productId: string): Promise<{ productId: string }> {
+    const { row, index } = await this.locate(productId);
+    const products = [...(row.products as StoredProduct[])];
+    products.splice(index, 1);
+    await this.writeBackProducts(row, products);
+    return { productId };
+  }
+
+  /**
    * Scans every category row and persists any automatic stock-state
    * transition `resolveStock()` finds due (temporary_hold -> in_stock or
    * needs_review, scheduled_hold -> in_stock). Run on a schedule (see
